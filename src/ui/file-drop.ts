@@ -165,18 +165,22 @@ export class FileDrop {
   private showDone(fileName: string, result: ParseResult): void {
     const progressArea = this.container.querySelector('#progressArea') as HTMLElement;
     progressArea.style.display = 'none';
-    this.statusText.innerHTML = `
-      <span class="status-success">Parsed <strong>${fileName}</strong>:
-      ${result.calls.length} calls, ${result.totalLines.toLocaleString()} lines
-      in ${(result.parseDurationMs / 1000).toFixed(1)}s</span>
-    `;
+    const status = document.createElement('span');
+    status.className = 'status-success';
+    const name = document.createElement('strong');
+    name.textContent = fileName;
+    status.append('Parsed ', name, `: ${result.calls.length} calls, ${result.totalLines.toLocaleString()} lines in ${(result.parseDurationMs / 1000).toFixed(1)}s`);
+    this.statusText.replaceChildren(status);
   }
 
   private showError(message: string): void {
     const progressArea = this.container.querySelector('#progressArea') as HTMLElement;
     progressArea.style.display = 'none';
     this.dropZone.style.display = '';
-    this.statusText.innerHTML = `<span class="status-error">${message}</span>`;
+    const status = document.createElement('span');
+    status.className = 'status-error';
+    status.textContent = message;
+    this.statusText.replaceChildren(status);
   }
 
   private reset(): void {
