@@ -1,3 +1,4 @@
+import { redactCall } from '../export/redact-call.js';
 /**
  * Top-level app layout and state management.
  *
@@ -162,7 +163,7 @@ export class App {
     headerActions.innerHTML = `
       <button class="btn btn-sm" id="newFileBtn">New File</button>
       <div class="export-wrapper">
-        <button class="btn btn-sm" id="exportBtn" style="display:none">Export</button>
+        <button class="btn btn-sm" id="exportBtn" style="display:none">Export redacted</button>
         <div class="export-menu" id="exportMenu" style="display:none">
           <button class="export-menu-item" data-format="svg">SVG Diagram</button>
           <button class="export-menu-item" data-format="png">PNG Image</button>
@@ -308,24 +309,35 @@ export class App {
     this.ladder.selectMessage(msg.id);
   }
 
-  private async doExport(call: Call, format: string): Promise<void> {
-    const svgSource = this.ladder.getSvgSource();
+  private async doExport(source: Call, format: string): Promise<void> {
+    const call = redactCall(source);
+    const filename = 'call-redacted';
+    let svgSource = '';
+    if (['svg', 'png', 'html'].includes(format)) {
+      // Never reuse the on-screen diagram, which contains private labels.
+      const diagram = new Ladder({
+        container: document.createElement('div'),
+        onSelectMessage: () => {},
+      });
+      diagram.renderCall(call);
+      svgSource = diagram.getSvgSource();
+    }
 
     switch (format) {
       case 'svg':
-        exportSvg(svgSource, `call-${call.cid}`);
+        exportSvg(svgSource, filename);
         break;
       case 'png':
-        await exportPng(svgSource, `call-${call.cid}`);
+        await exportPng(svgSource, filename);
         break;
       case 'json':
-        exportJson(call, `call-${call.cid}`);
+        exportJson(call, filename);
         break;
       case 'markdown':
-        exportMarkdown(call, `call-${call.cid}`);
+        exportMarkdown(call, filename);
         break;
       case 'html':
-        exportHtmlReport(call, svgSource, `call-${call.cid}`);
+        exportHtmlReport(call, svgSource, filename);
         break;
     }
   }
