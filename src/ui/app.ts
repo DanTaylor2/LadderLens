@@ -163,8 +163,11 @@ export class App {
     headerActions.innerHTML = `
       <button class="btn btn-sm" id="newFileBtn">New File</button>
       <div class="export-wrapper">
-        <button class="btn btn-sm" id="exportBtn" style="display:none">Export redacted</button>
+        <button class="btn btn-sm" id="exportBtn" style="display:none">Export</button>
         <div class="export-menu" id="exportMenu" style="display:none">
+          <label style="display:block;padding:6px 14px;font-size:12px">
+            <input type="checkbox" id="includePrivate"> Include private data
+          </label>
           <button class="export-menu-item" data-format="svg">SVG Diagram</button>
           <button class="export-menu-item" data-format="png">PNG Image</button>
           <button class="export-menu-item" data-format="html">HTML Report</button>
@@ -183,8 +186,10 @@ export class App {
     const exportBtn = this.root.querySelector('#exportBtn') as HTMLElement;
     const menu = this.root.querySelector('#exportMenu') as HTMLElement;
 
+    const includePrivate = menu.querySelector<HTMLInputElement>('#includePrivate')!;
     this.exportBtnHandler = (e: MouseEvent) => {
       e.stopPropagation();
+      includePrivate.checked = false;
       const isOpen = menu.style.display !== 'none';
       menu.style.display = isOpen ? 'none' : '';
     };
@@ -204,7 +209,9 @@ export class App {
         e.stopPropagation();
         const format = (item as HTMLElement).dataset.format!;
         const call = this.state.selectedCall;
-        if (call) this.doExport(call, format);
+        const full = includePrivate.checked;
+        includePrivate.checked = false;
+        if (call) this.doExport(call, format, full);
         menu.style.display = 'none';
       });
     });
@@ -309,9 +316,12 @@ export class App {
     this.ladder.selectMessage(msg.id);
   }
 
-  private async doExport(source: Call, format: string): Promise<void> {
-    const call = redactCall(source);
-    const filename = 'call-redacted';
+  private async doExport(source: Call, format: string, full = false): Promise<void> {
+    if (full && !window.confirm(
+      'Export unredacted data? This file may contain phone numbers, network addresses and authentication headers. Only share with authorised recipients.'
+    )) return;
+    const call = full ? source : redactCall(source);
+    const filename = full ? 'call-private' : 'call-redacted';
     let svgSource = '';
     if (['svg', 'png', 'html'].includes(format)) {
       // Never reuse the on-screen diagram, which contains private labels.

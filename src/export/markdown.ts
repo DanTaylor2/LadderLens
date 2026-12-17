@@ -13,6 +13,13 @@ export function exportMarkdown(call: Call, filename: string): void {
   downloadBlob(blob, `${filename}.md`);
 }
 
+// Keep log values on one line and encode Markdown punctuation, including
+// table separators, raw HTML delimiters and link syntax.
+function inline(value: string): string {
+  return value.replace(/[\r\n\t]+/g, ' ')
+    .replace(/[!-/:-@\x5b-\x60{-~]/g, ch => `&#${ch.charCodeAt(0)};`);
+}
+
 export function buildMarkdown(call: Call): string {
   const lines: string[] = [];
   const from = call.callingNumber ?? 'Unknown';
@@ -24,8 +31,8 @@ export function buildMarkdown(call: Call): string {
   lines.push('');
   lines.push(`| Field | Value |`);
   lines.push(`|-------|-------|`);
-  lines.push(`| Calling | ${from} |`);
-  lines.push(`| Called | ${to} |`);
+  lines.push(`| Calling | ${inline(from)} |`);
+  lines.push(`| Called | ${inline(to)} |`);
   lines.push(`| Time | ${time} |`);
   lines.push(`| Duration | ${dur} |`);
   lines.push(`| Status | ${call.status} |`);
@@ -40,7 +47,7 @@ export function buildMarkdown(call: Call): string {
   lines.push('## Participants');
   lines.push('');
   for (const p of participants) {
-    lines.push(`- **${p.label}**${p.addr ? ` (${p.addr})` : ''}`);
+    lines.push(`- **${inline(p.label)}**${p.addr ? ` (${inline(p.addr)})` : ''}`);
   }
   lines.push('');
 
@@ -52,7 +59,7 @@ export function buildMarkdown(call: Call): string {
   for (const ev of events) {
     const time = formatRelativeTime(ev.relativeTime).padStart(10);
     const dir = ev.fromCol < ev.toCol ? '--->' : '<---';
-    lines.push(`${time}  ${ev.label.padEnd(20)} ${dir}`);
+    lines.push(`${time}  ${ev.label.replace(/[\r\n`]/g, " ").padEnd(20)} ${dir}`);
   }
   lines.push('```');
   lines.push('');
@@ -61,8 +68,8 @@ export function buildMarkdown(call: Call): string {
   for (const leg of call.legs) {
     lines.push(`## ${leg.direction.charAt(0).toUpperCase() + leg.direction.slice(1)} Leg — SG(${leg.signalingGroup})`);
     lines.push('');
-    lines.push(`- Call-ID: \`${leg.callId}\``);
-    if (leg.remoteLabel) lines.push(`- Remote: ${leg.remoteLabel} (${leg.remoteAddr ?? 'N/A'})`);
+    lines.push(`- Call-ID: ${inline(leg.callId)}`);
+    if (leg.remoteLabel) lines.push(`- Remote: ${inline(leg.remoteLabel)} (${inline(leg.remoteAddr ?? 'N/A')})`);
     lines.push(`- Messages: ${leg.messages.length}`);
     lines.push('');
   }
@@ -74,9 +81,9 @@ export function buildMarkdown(call: Call): string {
     for (const f of call.findings) {
       const icon = f.severity === 'critical' || f.severity === 'error' ? '❌'
         : f.severity === 'warning' ? '⚠️' : 'ℹ️';
-      lines.push(`### ${icon} ${f.title}`);
+      lines.push(`### ${icon} ${inline(f.title)}`);
       lines.push('');
-      lines.push(f.description);
+      lines.push(inline(f.description));
       lines.push('');
     }
   }
