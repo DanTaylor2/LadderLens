@@ -4,9 +4,15 @@ Visualize and troubleshoot SIP call flows from Ribbon SBC diagnostic exports.
 
 LadderLens is a browser-based tool that parses Ribbon SBC Edge WebUI diagnostic logs, correlates ingress and egress call legs, and renders interactive call ladder diagrams. It targets support engineers investigating calls traversing Microsoft Teams, Ribbon SBCs, Cisco CUCM, and PSTN carriers.
 
-**Try it now: [https://matthewmgamble.github.io/LadderLens/](https://matthewmgamble.github.io/LadderLens/)**
+[GitHub Pages deployment](https://dantaylor2.github.io/LadderLens/)
 
-All processing happens locally in your browser — no server, no uploads, no data collection.
+## Privacy and security
+
+The browser parses logs locally. Loading the site still contacts its host. Production builds block page scripts from making fetch, WebSocket and similar connections. The development server uses live reload and does not apply this policy.
+
+Treat source logs and downloaded reports as sensitive. Redaction removes raw headers, SDP and free-text findings, but timing and call patterns remain. Review every export before sharing. Close the tab when finished and remove downloads you no longer need.
+
+See [SECURITY.md](SECURITY.md) for confidential reporting instructions.
 
 ## Features
 

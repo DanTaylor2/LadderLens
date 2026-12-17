@@ -46,7 +46,7 @@ export class App {
         <span class="app-title">LadderLens</span>
         <span class="app-subtitle">Ribbon SBC Call Ladder Viewer</span>
         <div class="header-actions" id="headerActions">
-          <a href="https://github.com/matthewmgamble/LadderLens" target="_blank" rel="noopener noreferrer" class="header-link">GitHub</a>
+          <a href="https://github.com/DanTaylor2/LadderLens" target="_blank" rel="noopener noreferrer" class="header-link">GitHub</a>
         </div>
       </header>
       <div class="app-body" id="appBody">
@@ -111,8 +111,8 @@ export class App {
           </div>
 
           <div class="landing-footer">
-            <p>A free and open-source tool by <a href="https://mgamble.ca" target="_blank" rel="noopener">Matthew Gamble</a></p>
-            <p><a href="https://github.com/matthewmgamble/LadderLens" target="_blank" rel="noopener">View on GitHub</a></p>
+            <p>A free and open-source tool by <a href="https://mgamble.ca" target="_blank" rel="noopener noreferrer">Matthew Gamble</a></p>
+            <p><a href="https://github.com/DanTaylor2/LadderLens" target="_blank" rel="noopener noreferrer">View on GitHub</a></p>
           </div>
         </div>
       </div>
