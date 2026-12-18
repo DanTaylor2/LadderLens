@@ -19,6 +19,19 @@ export interface CorrelationResult {
   warnings: string[];
 }
 
+const dialogMethods = new Set(['INVITE', 'ACK', 'CANCEL', 'BYE', 'PRACK', 'UPDATE', 'INFO', 'REFER']);
+
+function compatibleTags(anchor: SipMessage, msg: SipMessage): boolean {
+  const from = getFromTag(anchor.headers);
+  const to = getToTag(anchor.headers);
+  const a = getFromTag(msg.headers);
+  const b = getToTag(msg.headers);
+  // From and To are reversed when the other endpoint sends BYE.
+  if (!from || !a) return true;
+  if (!to || !b) return from === a || from === b || to === a;
+  return (from === a && to === b) || (from === b && to === a);
+}
+
 /**
  * Correlate an array of SIP messages into calls.
  */
@@ -27,40 +40,65 @@ export function correlateMessages(messages: SipMessage[]): CorrelationResult {
   const cidGroups = new Map<number, SipMessage[]>();
   const unmatchedMessages: SipMessage[] = [];
 
-  // Phase 1: Build a SIP Call-ID → CID mapping from messages that have both.
-  // Used by Phase 2 to assign CIDs to messages that lack one entirely.
-  // Phase 4 handles the harder problem of correcting *wrong* CIDs.
-  const callIdToCid = new Map<string, number>();
+  // Prefer the latest setup context. A late BYE may inherit an unrelated
+  // session's CID and must not move the original INVITE into that call.
+  const setup = new Map<string, SipMessage>();
+  const initialSeq = new Map<string, number>();
+  const known = new Map<string, Set<number>>();
   for (const msg of messages) {
-    const sipCallId = getCallId(msg.headers);
-    if (sipCallId && msg.cid !== undefined && msg.cid !== 0) {
-      callIdToCid.set(sipCallId, msg.cid);
+    const id = getCallId(msg.headers);
+    if (!id) continue;
+    if (msg.method === 'INVITE' && !getToTag(msg.headers)) {
+      const seq = getCSeq(msg.headers)?.seq;
+      if (seq !== undefined) initialSeq.set(id, seq);
     }
+    if (!msg.cid) continue;
+    const method = msg.method ?? getCSeq(msg.headers)?.method;
+    if (method === 'OPTIONS' || method === 'REGISTER') continue;
+    if (!known.has(id)) known.set(id, new Set());
+    known.get(id)!.add(msg.cid);
+    if (method !== 'INVITE') continue;
+    // A re-INVITE can occur much later, after a CID has been reused.
+    if (msg.type === 'request' && getToTag(msg.headers)) continue;
+    if (initialSeq.has(id) && getCSeq(msg.headers)?.seq !== initialSeq.get(id)) continue;
+    const previous = setup.get(id);
+    if (!previous || msg.timestamp >= previous.timestamp) setup.set(id, msg);
   }
 
-  // Phase 2: Assign CID to messages that lack one but share a SIP Call-ID
-  for (const msg of messages) {
-    if (msg.cid === undefined || msg.cid === 0) {
-      const sipCallId = getCallId(msg.headers);
-      if (sipCallId && callIdToCid.has(sipCallId)) {
-        msg.cid = callIdToCid.get(sipCallId)!;
-      }
+  // Preserve the inputs for callers that inspect the original CID.
+  messages = messages.map(msg => {
+    const id = getCallId(msg.headers);
+    if (!id) return msg;
+    const method = msg.method ?? getCSeq(msg.headers)?.method;
+    if (method === 'OPTIONS' || method === 'REGISTER') return msg;
+    const anchor = setup.get(id);
+    if (anchor && method && dialogMethods.has(method)) {
+      if (!compatibleTags(anchor, msg)) return msg;
+      const session = anchor.sessionType;
+      const hasLeg = session === 'InviteServer' || session === 'InviteClient';
+      return {
+        ...msg, cid: anchor.cid,
+        sessionType: hasLeg ? session : msg.sessionType,
+        signalingGroup: hasLeg ? anchor.signalingGroup ?? msg.signalingGroup : msg.signalingGroup,
+      };
     }
-  }
+    const ids = known.get(id);
+    if (!msg.cid && ids?.size === 1) return { ...msg, cid: ids.values().next().value };
+    return msg;
+  });
 
   // Some exports have SIP headers but no Ribbon session metadata. Only
   // consider call signalling, never merge peers by phone number or time.
   const fallback = new Map<string, SipMessage[]>();
-  const callMethods = new Set(['INVITE', 'ACK', 'CANCEL', 'BYE', 'PRACK', 'UPDATE']);
   const activeIds = new Set<string>();
   for (const msg of messages) {
     if (msg.cid) continue;
     const id = getCallId(msg.headers);
     const method = msg.method ?? getCSeq(msg.headers)?.method;
-    if (id && method && callMethods.has(method)) activeIds.add(id);
+    if (id && method && dialogMethods.has(method)) activeIds.add(id);
   }
 
-  // Phase 3: Group messages by CID
+  // Group messages by CID
   for (const msg of messages) {
     if (msg.cid !== undefined && msg.cid !== 0) {
       let group = cidGroups.get(msg.cid);
@@ -79,77 +117,6 @@ export function correlateMessages(messages: SipMessage[]): CorrelationResult {
         unmatchedMessages.push(msg);
       }
     }
-  }
-
-  // Phase 4: Rescue INVITE-related messages with stale CIDs.
-  // The SBC assigns the CID after processing the initial INVITE, so early
-  // messages (INVITE request, 100 Trying) inherit the previous session's
-  // stale CID.  We detect this by grouping all messages by SIP Call-ID
-  // into dialogs.  When a dialog spans multiple CID groups, the correct
-  // CID is from the LATEST message (AddSession always fires after the
-  // initial messages).  Only INVITE-related messages are moved — OPTIONS
-  // dialogs stay in their original groups.
-  const dialogs = new Map<string, SipMessage[]>();
-
-  // Collect all grouped messages into dialogs by SIP Call-ID
-  for (const [_cid, msgs] of cidGroups) {
-    for (const m of msgs) {
-      const sipCallId = getCallId(m.headers);
-      if (!sipCallId) continue;
-      let dialog = dialogs.get(sipCallId);
-      if (!dialog) {
-        dialog = [];
-        dialogs.set(sipCallId, dialog);
-      }
-      dialog.push(m);
-    }
-  }
-
-  // For each dialog spanning multiple CID groups, rescue INVITE-related
-  // messages from stale CID groups into the correct one.
-  for (const [sipCallId, dialogMsgs] of dialogs) {
-    // Quick check: do all messages share the same CID?
-    const firstCid = dialogMsgs[0].cid!;
-    const mixed = dialogMsgs.some(m => m.cid !== firstCid);
-    if (!mixed) continue;
-
-    // The correct CID is from the chronologically latest message
-    let latestMsg = dialogMsgs[0];
-    for (const m of dialogMsgs) {
-      if (m.timestamp > latestMsg.timestamp) latestMsg = m;
-    }
-    const correctCid = latestMsg.cid!;
-
-    const targetGroup = cidGroups.get(correctCid);
-    if (!targetGroup) continue;
-
-    // Only move INVITE-related messages: INVITE requests and responses
-    // with CSeq INVITE (100 Trying, 180 Ringing, 200 OK to INVITE, etc.)
-    for (const m of dialogMsgs) {
-      if (m.cid === correctCid) continue;
-
-      const isInviteRelated =
-        (m.method === 'INVITE' && m.type === 'request') ||
-        (m.type === 'response' && (() => {
-          const cseq = getCSeq(m.headers);
-          return cseq && cseq.method === 'INVITE';
-        })());
-
-      if (!isInviteRelated) continue;
-
-      const oldGroup = cidGroups.get(m.cid!);
-      if (oldGroup) {
-        const idx = oldGroup.indexOf(m);
-        if (idx !== -1) oldGroup.splice(idx, 1);
-      }
-      m.cid = correctCid;
-      targetGroup.push(m);
-    }
-  }
-
-  // Clean up empty groups left behind after moving messages
-  for (const [cid, msgs] of cidGroups) {
-    if (msgs.length === 0) cidGroups.delete(cid);
   }
 
   // Build calls from CID groups
@@ -242,7 +209,7 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
   const allWire = messages.filter(m => m.smmType === 'wire');
   const finalResponses = allWire.filter(m =>
     m.type === 'response' && m.statusCode !== undefined && m.statusCode >= 200 &&
-    (cid >= 0 || getCSeq(m.headers)?.method === 'INVITE')
+    getCSeq(m.headers)?.method === (isOptions ? 'OPTIONS' : 'INVITE')
   );
   const successResponse = finalResponses.find(m => m.statusCode! >= 200 && m.statusCode! < 300);
   const errorResponse = finalResponses.find(m => m.statusCode! >= 400);
@@ -251,9 +218,7 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
   let finalResponseCode: number | undefined;
 
   if (successResponse) {
-    // Check if call was properly torn down (BYE seen)
-    const hasBye = allWire.some(m => m.method === 'BYE');
-    status = hasBye ? 'success' : 'success';
+    status = 'success';
     finalResponseCode = successResponse.statusCode;
   } else if (errorResponse) {
     status = 'failed';
@@ -307,9 +272,11 @@ function buildLeg(
   const sg = firstMsg.signalingGroup ?? 0;
   const sessionType = direction === 'ingress' ? 'InviteServer' as const : 'InviteClient' as const;
 
-  // Get SIP Call-ID from wire messages
-  let callId = '';
+  // A stray OPTIONS may precede the actual dialog on a recycled CID.
+  const invite = wireMsgs.find(m => m.method === 'INVITE');
+  let callId = (invite && getCallId(invite.headers)) || '';
   for (const m of wireMsgs) {
+    if (callId) break;
     const id = getCallId(m.headers);
     if (id) {
       callId = id;
@@ -400,17 +367,16 @@ function buildLeg(
     }
   }
 
-  // Ensure the initial INVITE (CSeq 1) is always present.  The received
+  // Ensure the initial INVITE is always present.  The received
   // INVITE wire copy often has a stale sessionType (e.g. OptionsClient)
   // because the SBC assigns the CID after processing the initial INVITE,
   // so it ends up classified outside the leg's session-typed messages.
-  // Re-INVITEs (CSeq >= 2) don't count — we specifically need CSeq 1.
+  // Match the dialog and exclude in-dialog requests with a To tag.
   if (displayMsgs.length > 0) {
     const expectedDir = direction === 'ingress' ? 'received' : 'sent';
     const isInitialInvite = (m: SipMessage) => {
       if (m.method !== 'INVITE' || m.type !== 'request' || m.direction !== expectedDir) return false;
-      const cseq = getCSeq(m.headers);
-      return !cseq || cseq.seq === 1;
+      return (!callId || getCallId(m.headers) === callId) && !getToTag(m.headers);
     };
     const hasInitialInvite = displayMsgs.some(isInitialInvite);
     if (!hasInitialInvite) {
