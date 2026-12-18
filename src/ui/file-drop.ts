@@ -73,18 +73,20 @@ export class FileDrop {
     const progressArea = this.container.querySelector('#progressArea') as HTMLElement;
 
     // Drag and drop
-    this.dropZone.addEventListener('dragover', (e) => {
+    const surface = this.container.closest<HTMLElement>('#landingPage') ?? this.dropZone;
+    surface.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       this.dropZone.classList.add('drag-over');
     });
-    this.dropZone.addEventListener('dragleave', () => {
+    surface.addEventListener('dragleave', () => {
       this.dropZone.classList.remove('drag-over');
     });
-    this.dropZone.addEventListener('drop', (e) => {
+    surface.addEventListener('drop', (e) => {
       e.preventDefault();
       this.dropZone.classList.remove('drag-over');
       const file = (e as DragEvent).dataTransfer?.files[0];
-      if (file) this.startParse(file);
+      if (file && !this.worker) this.startParse(file);
     });
 
     // File picker
@@ -159,6 +161,14 @@ export class FileDrop {
         }
         case 'complete':
           this.cleanup();
+          if (!msg.result.calls.some(call => !call.isOptions)) {
+            const { totalLines, calls, unmatchedMessages } = msg.result;
+            const reason = calls.length ? 'Only SIP OPTIONS sessions were found.'
+              : unmatchedMessages.length ? 'SIP messages were found but could not be grouped into calls.'
+              : 'No SIP calls were recognised.';
+            this.showError(`${reason} Read ${totalLines.toLocaleString()} line${totalLines === 1 ? '' : 's'}. Choose an uncompressed Ribbon SBC WebUI log containing a call.`);
+            return;
+          }
           this.showDone(file.name, msg.result);
           this.onComplete(msg.result);
           break;

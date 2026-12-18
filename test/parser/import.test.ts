@@ -37,3 +37,14 @@ it('fails explicitly if a file stops yielding bytes before its reported end', as
   const messages = await parse(file);
   expect(messages.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('local copy') });
 });
+
+it.each(['utf8', 'utf16le', 'utf16be'])('imports Windows line endings in %s', async encoding => {
+  const log = readFileSync('test/fixtures/webui-v11-single-leg-404.log', 'utf8')
+    .replace(/\r?\n/g, '\r\n');
+  const data = Buffer.from('\uFEFF' + log, encoding === 'utf8' ? 'utf8' : 'utf16le');
+  if (encoding === 'utf16be') data.swap16();
+  const messages = await parse(new Blob([new Uint8Array(data)]));
+  expect(messages.at(-1)).toMatchObject({
+    type: 'complete', result: { calls: [{ cid: 118, finalResponseCode: 404 }] },
+  });
+});

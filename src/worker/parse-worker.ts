@@ -1,7 +1,7 @@
 /**
  * Web Worker that parses Ribbon SBC log files off the main thread.
  *
- * Uses bounded slices and a streaming UTF-8 decoder to avoid loading
+ * Uses bounded slices and a streaming text decoder to avoid loading
  * the entire file into memory at once.
  */
 
@@ -51,7 +51,7 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
     let partialLine = '';
 
     post({ type: 'stage', label: 'Reading log' });
-    const decoder = new TextDecoder();
+    let decoder: TextDecoder | undefined;
     while (bytesProcessed < file.size) {
       if (cancelled) {
         post({ type: 'cancelled' });
@@ -60,12 +60,19 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
 
       const chunk = await file.slice(bytesProcessed, bytesProcessed + CHUNK_SIZE).arrayBuffer();
       if (!chunk.byteLength) throw new Error('Unable to read the file. Try a local copy.');
+      if (!decoder) {
+        const [a, b] = new Uint8Array(chunk);
+        const encoding = a === 0xff && b === 0xfe ? 'utf-16le'
+          : a === 0xfe && b === 0xff ? 'utf-16be' : 'utf-8';
+        decoder = new TextDecoder(encoding);
+      }
       bytesProcessed += chunk.byteLength;
       const value = decoder.decode(chunk, { stream: bytesProcessed < file.size });
 
       // Split into lines, handling partial lines across chunks
       const text = partialLine + value;
-      const lines = text.split('\n');
+      // Split after joining chunks so a CR and LF in separate reads stay paired.
+      const lines = text.split(/\r?\n/);
       partialLine = lines.pop() ?? '';
       checkLineLength(partialLine.length);
 
