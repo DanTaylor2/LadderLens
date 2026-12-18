@@ -1084,3 +1084,16 @@ input::selection {
     display: none;
   }
 }
+
+.file-status { width: 100%; }
+.file-status summary { margin: 10px 0; cursor: pointer; color: var(--accent-hover); }
+.file-status pre {
+  text-align: left;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32vh;
+  overflow: auto;
+  padding: 12px;
+  margin-top: 8px;
+}

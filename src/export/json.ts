@@ -15,7 +15,8 @@ export function exportJson(call: Call, filename: string): void {
 
 function serializeCall(call: Call): any {
   return {
-    cid: call.cid,
+    cid: call.cid < 0 ? null : call.cid,
+    correlation: call.cid < 0 ? 'sip-call-id' : undefined,
     callingNumber: call.callingNumber,
     calledNumber: call.calledNumber,
     startTime: call.startTime,

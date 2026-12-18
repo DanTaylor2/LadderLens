@@ -2,6 +2,7 @@
  * Searchable call list panel.
  */
 
+import { callLabel } from '../analysis/call.js';
 import type { Call } from '../model/types.js';
 import { formatTime, formatRelativeTime } from '../parser/timestamp.js';
 
@@ -112,7 +113,7 @@ export class CallList {
           <span class="call-badge ${badgeClass}">${badgeText}</span>
           ${dur ? `<span class="call-item-duration">${dur}</span>` : ''}
           ${findingsCount > 0 ? `<span class="call-item-findings">${findingsCount} finding${findingsCount > 1 ? 's' : ''}</span>` : ''}
-          <span class="call-item-duration" style="margin-left:auto">CID:${call.cid}</span>
+          <span class="call-item-duration" style="margin-left:auto">${callLabel(call)}</span>
         </div>
       `;
 

@@ -184,7 +184,7 @@ function parseMediaAttribute(value: string, media: SdpMedia): void {
  * Extract key SIP header values commonly used in correlation.
  */
 export function getCallId(headers: Map<string, string[]>): string | undefined {
-  return headers.get('call-id')?.[0];
+  return headers.get('call-id')?.[0]?.trim() || headers.get('i')?.[0]?.trim() || undefined;
 }
 
 export function getCSeq(headers: Map<string, string[]>): { seq: number; method: string } | undefined {

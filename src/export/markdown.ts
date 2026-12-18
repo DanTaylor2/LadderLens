@@ -4,7 +4,7 @@
 
 import type { Call } from '../model/types.js';
 import { formatTime, formatRelativeTime } from '../parser/timestamp.js';
-import { getParticipants, buildLadderEvents } from '../analysis/call.js';
+import { callLabel, getParticipants, buildLadderEvents } from '../analysis/call.js';
 import { downloadBlob } from './svg.js';
 
 export function exportMarkdown(call: Call, filename: string): void {
@@ -27,7 +27,7 @@ export function buildMarkdown(call: Call): string {
   const time = formatTime(call.startTime);
   const dur = call.duration ? formatRelativeTime(call.duration) : 'N/A';
 
-  lines.push(`# Call Analysis — CID:${call.cid}`);
+  lines.push(`# Call Analysis — ${callLabel(call)}`);
   lines.push('');
   lines.push(`| Field | Value |`);
   lines.push(`|-------|-------|`);

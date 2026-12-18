@@ -141,3 +141,8 @@ export function buildLadderEvents(call: Call): LadderEvent[] {
   });
   return events;
 }
+
+/** Keep synthetic selection keys out of the UI and reports. */
+export function callLabel(call: Call): string {
+  return call.cid < 0 ? `SIP group ${-call.cid}` : `CID:${call.cid}`;
+}

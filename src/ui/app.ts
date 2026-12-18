@@ -8,6 +8,7 @@ import { redactCall } from '../export/redact-call.js';
  * - Right: Message detail inspector
  */
 
+import { callLabel } from '../analysis/call.js';
 import type { Call, ParseResult, SipMessage } from '../model/types.js';
 import { FileDrop } from './file-drop.js';
 import { CallList } from './call-list.js';
@@ -264,7 +265,7 @@ export class App {
     const info = this.root.querySelector('#ladderCallInfo') as HTMLElement;
     const from = call.callingNumber ?? 'Unknown';
     const to = call.calledNumber ?? 'Unknown';
-    info.innerHTML = `<strong>CID:${call.cid}</strong> &mdash; ${escapeHtml(from)} &rarr; ${escapeHtml(to)} &mdash; ${call.legs.length} leg(s)`;
+    info.innerHTML = `<strong>${callLabel(call)}</strong> &mdash; ${escapeHtml(from)} &rarr; ${escapeHtml(to)} &mdash; ${call.legs.length} leg(s)${call.cid < 0 ? ' · SIP Call-ID only, no Ribbon CID' : ''}`;
 
     // Show export button
     const exportBtn = this.root.querySelector('#exportBtn') as HTMLElement;

@@ -163,9 +163,11 @@ export class FileDrop {
           this.cleanup();
           if (!msg.result.calls.some(call => !call.isOptions)) {
             const { totalLines, calls, unmatchedMessages } = msg.result;
-            const reason = calls.length ? 'Only SIP OPTIONS sessions were found.'
-              : unmatchedMessages.length ? 'SIP messages were found but could not be grouped into calls.'
-              : 'No SIP calls were recognised.';
+            if (unmatchedMessages.length) {
+              this.showUnmatched(msg.result);
+              return;
+            }
+            const reason = calls.length ? 'Only SIP OPTIONS sessions were found.' : 'No SIP calls were recognised.';
             this.showError(`${reason} Read ${totalLines.toLocaleString()} line${totalLines === 1 ? '' : 's'}. Choose an uncompressed Ribbon SBC WebUI log containing a call.`);
             return;
           }
@@ -222,6 +224,38 @@ export class FileDrop {
     status.className = 'status-error';
     status.textContent = message;
     this.statusText.replaceChildren(status);
+  }
+
+  private showUnmatched({ unmatchedMessages, totalLines }: ParseResult): void {
+    this.showError(`Read ${totalLines.toLocaleString()} lines. No calls could be linked. Check for an INVITE with a Call-ID or Ribbon CID. You can inspect the ungrouped SIP messages below.`);
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = `Inspect ${unmatchedMessages.length.toLocaleString()} ungrouped messages · private data`;
+    const previous = document.createElement('button');
+    const next = document.createElement('button');
+    const position = document.createElement('span');
+    const raw = document.createElement('pre');
+    previous.className = next.className = 'btn btn-sm';
+    previous.textContent = 'Previous';
+    next.textContent = 'Next';
+    let index = 0;
+    function show(i: number) {
+      index = i;
+      const msg = unmatchedMessages[i];
+      previous.disabled = i === 0;
+      next.disabled = i === unmatchedMessages.length - 1;
+      position.textContent = ` ${i + 1} of ${unmatchedMessages.length} · line ${msg.startLine} `;
+      raw.textContent = msg.rawText;
+      raw.scrollTop = 0;
+    }
+    previous.onclick = () => show(index - 1);
+    next.onclick = () => show(index + 1);
+    details.ontoggle = () => {
+      if (details.open) show(index);
+      else raw.textContent = '';
+    };
+    details.append(summary, previous, position, next, raw);
+    this.statusText.append(details);
   }
 
   private reset(): void {
