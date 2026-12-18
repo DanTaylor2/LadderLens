@@ -121,7 +121,18 @@ export class App {
     const container = this.root.querySelector('#fileDropContainer') as HTMLElement;
     new FileDrop({
       container,
-      onComplete: (result) => this.onParseComplete(result),
+      onComplete: (result) => {
+        try {
+          this.onParseComplete(result);
+        } catch {
+          // Rebuild the import screen even if the workspace was only partly rendered.
+          this.state = { result: null, selectedCall: null, selectedMessage: null };
+          this.renderInitial();
+          const status = this.root.querySelector<HTMLElement>('#statusText')!;
+          status.classList.add('status-error');
+          status.textContent = `Read ${result.totalLines.toLocaleString()} lines, but could not display the calls. Try a smaller time range.`;
+        }
+      },
       onError: (msg) => console.error('Parse error:', msg),
     });
   }
