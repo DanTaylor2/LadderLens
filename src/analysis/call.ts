@@ -20,29 +20,20 @@ export function callSummary(call: Call): string {
   return `${time} ${from} → ${to} [${status}]${dur}`;
 }
 
-/**
- * Get participant labels for the ladder diagram.
- * Returns [leftParticipant, centerParticipant, rightParticipant] where
- * center is always the SBC.
- */
+// A missing leg removes its column. Use this order for labels and arrows.
+function columns(call: Call): (CallLeg | null)[] {
+  return [
+    ...call.legs.filter(l => l.direction === 'ingress'),
+    null, // SBC
+    ...call.legs.filter(l => l.direction === 'egress'),
+  ];
+}
+
 export function getParticipants(call: Call): { label: string; addr?: string }[] {
-  const participants: { label: string; addr?: string }[] = [];
-  const ingressLeg = call.legs.find(l => l.direction === 'ingress');
-  const egressLeg = call.legs.find(l => l.direction === 'egress');
-
-  if (ingressLeg) {
-    const label = ingressLeg.remoteLabel ?? ingressLeg.remoteAddr ?? `SG(${ingressLeg.signalingGroup})`;
-    participants.push({ label, addr: ingressLeg.remoteAddr });
-  }
-
-  participants.push({ label: 'Ribbon SBC' });
-
-  if (egressLeg) {
-    const label = egressLeg.remoteLabel ?? egressLeg.remoteAddr ?? `SG(${egressLeg.signalingGroup})`;
-    participants.push({ label, addr: egressLeg.remoteAddr });
-  }
-
-  return participants;
+  return columns(call).map(leg => leg ? {
+    label: leg.remoteLabel ?? leg.remoteAddr ?? `SG(${leg.signalingGroup})`,
+    addr: leg.remoteAddr,
+  } : { label: 'Ribbon SBC' });
 }
 
 /**
@@ -65,41 +56,14 @@ export interface LadderEvent {
 
 export function buildLadderEvents(call: Call): LadderEvent[] {
   const events: LadderEvent[] = [];
-  const ingressLeg = call.legs.find(l => l.direction === 'ingress');
-  const egressLeg = call.legs.find(l => l.direction === 'egress');
+  const layout = columns(call);
+  const sbc = layout.indexOf(null);
 
-  // Column layout: [ingress peer] [SBC] [egress peer]
-  // Col 0 = ingress peer, Col 1 = SBC, Col 2 = egress peer
-
-  for (const leg of call.legs) {
-    const legIndex = call.legs.indexOf(leg);
-
+  for (const [legIndex, leg] of call.legs.entries()) {
+    const peer = layout.indexOf(leg);
     for (const msg of leg.messages) {
-      let fromCol: number;
-      let toCol: number;
-
-      if (leg.direction === 'ingress') {
-        if (msg.direction === 'received') {
-          // Ingress received = from peer (0) to SBC (1)
-          fromCol = 0;
-          toCol = 1;
-        } else {
-          // Ingress sent = from SBC (1) to peer (0)
-          fromCol = 1;
-          toCol = 0;
-        }
-      } else {
-        // Egress
-        if (msg.direction === 'sent') {
-          // Egress sent = from SBC (1) to peer (2)
-          fromCol = 1;
-          toCol = 2;
-        } else {
-          // Egress received = from peer (2) to SBC (1)
-          fromCol = 2;
-          toCol = 1;
-        }
-      }
+      const fromCol = msg.direction === 'sent' ? sbc : peer;
+      const toCol = msg.direction === 'sent' ? peer : sbc;
 
       const label = msg.type === 'request'
         ? msg.method ?? '?'

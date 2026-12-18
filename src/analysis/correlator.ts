@@ -222,12 +222,18 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
   let calledNumber: string | undefined;
   const firstInvite = messages.find(m => m.method === 'INVITE' && m.smmType === 'wire')
     ?? messages.find(m => m.method === 'INVITE');
-  if (firstInvite) {
-    const fromHeader = firstInvite.headers.get('from')?.[0];
-    const toHeader = firstInvite.headers.get('to')?.[0];
-    if (fromHeader) callingNumber = extractPhoneNumber(fromHeader);
-    if (toHeader) calledNumber = extractPhoneNumber(toHeader);
-    if (!calledNumber && firstInvite.requestUri) {
+  // A partial trace may start with the INVITE response or its ACK.
+  // Restrict recovery to setup messages so a reverse BYE cannot flip parties.
+  const candidates = firstInvite ? [firstInvite] : legs.flatMap(l => l.messages).filter(m =>
+    m.method === 'ACK' || (m.type === 'response' && getCSeq(m.headers)?.method === 'INVITE'));
+  const dialog = candidates[0] && getCallId(candidates[0].headers);
+  for (const setup of candidates) {
+    if (getCallId(setup.headers) !== dialog) continue;
+    const fromHeader = setup.headers.get('from')?.[0] ?? setup.headers.get('f')?.[0];
+    const toHeader = setup.headers.get('to')?.[0] ?? setup.headers.get('t')?.[0];
+    if (fromHeader) callingNumber ??= extractPhoneNumber(fromHeader);
+    if (toHeader) calledNumber ??= extractPhoneNumber(toHeader);
+    if (!calledNumber && firstInvite?.requestUri) {
       calledNumber = extractPhoneNumber(firstInvite.requestUri);
     }
   }
@@ -255,6 +261,8 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
   } else if (allWire.some(m => m.type === 'response' && m.statusCode !== undefined && m.statusCode < 200)) {
     status = 'partial';
   }
+
+  if (!firstInvite && candidates.length) status = 'partial';
 
   // Derive timing from leg messages when legs exist.  The SBC reuses CID
   // slots, so allMessages may include unrelated OPTIONS sessions from hours

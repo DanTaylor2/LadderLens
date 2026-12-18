@@ -21,6 +21,7 @@ export interface MessageDetailOptions {
 export class MessageDetail {
   private container: HTMLElement;
   private onClose: () => void;
+  private peerName?: string;
   private currentMessage: SipMessage | null = null;
   private activeTab: 'headers' | 'sdp' | 'raw' = 'headers';
 
@@ -34,7 +35,8 @@ export class MessageDetail {
     this.container.style.display = 'none';
   }
 
-  showMessage(msg: SipMessage): void {
+  showMessage(msg: SipMessage, peerName?: string): void {
+    this.peerName = peerName;
     this.currentMessage = msg;
     this.container.style.display = '';
     this.activeTab = 'headers';
@@ -107,7 +109,7 @@ export class MessageDetail {
         ${msg.signalingGroup !== undefined ? `<dt>SG</dt><dd>SG(${msg.signalingGroup})</dd>` : ''}
         ${msg.transport ? `
           <dt>Local</dt><dd>${msg.transport.localAddr}:${msg.transport.localPort}</dd>
-          <dt>Remote</dt><dd>${msg.transport.remoteAddr}:${msg.transport.remotePort}</dd>
+          <dt>Remote</dt><dd>${this.peerName ? escapeHtml(this.peerName) + ' · ' : ''}${escapeHtml(msg.transport.remoteAddr)}:${msg.transport.remotePort}</dd>
           <dt>Protocol</dt><dd>${msg.transport.protocol}</dd>
         ` : ''}
         <dt>Lines</dt><dd>${msg.startLine}–${msg.endLine}</dd>

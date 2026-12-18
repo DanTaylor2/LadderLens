@@ -1,3 +1,4 @@
+import { PeerSettings } from './peers.js';
 import { redactCall } from '../export/redact-call.js';
 /**
  * Top-level app layout and state management.
@@ -19,6 +20,7 @@ import { exportSvg, exportPng, exportJson, exportMarkdown, exportHtmlReport } fr
 
 export class App {
   private root: HTMLElement;
+  private peers = new PeerSettings();
   private state: {
     result: ParseResult | null;
     selectedCall: Call | null;
@@ -38,6 +40,24 @@ export class App {
   constructor(root: HTMLElement) {
     this.root = root;
     this.renderInitial();
+    this.root.addEventListener('click', event => {
+      if (!(event.target instanceof Element) || !event.target.closest('.peer-button')) return;
+      this.peers.open(() => {
+        if (!this.state.result || !this.state.selectedCall) return;
+        this.drawLadder(this.state.selectedCall);
+        if (this.state.selectedMessage) this.onSelectMessage(this.state.selectedMessage);
+      });
+    });
+  }
+
+  private drawLadder(call: Call): void {
+    // Only decorate the interactive view. Exports use the original model.
+    this.ladder.renderCall({
+      ...call,
+      legs: call.legs.map(leg => ({
+        ...leg, remoteLabel: this.peers.lookup(leg.remoteAddr) ?? leg.remoteLabel,
+      })),
+    });
   }
 
   private renderInitial(): void {
@@ -47,6 +67,7 @@ export class App {
         <span class="app-title">LadderLens</span>
         <span class="app-subtitle">Ribbon SBC Call Ladder Viewer</span>
         <div class="header-actions" id="headerActions">
+          <button class="btn btn-sm peer-button">SIP peers</button>
           <a href="https://github.com/DanTaylor2/LadderLens" target="_blank" rel="noopener noreferrer" class="header-link">GitHub</a>
         </div>
       </header>
@@ -173,6 +194,7 @@ export class App {
     // Add header buttons
     const headerActions = this.root.querySelector('#headerActions') as HTMLElement;
     headerActions.innerHTML = `
+      <button class="btn btn-sm peer-button">SIP peers</button>
       <button class="btn btn-sm" id="newFileBtn">New File</button>
       <div class="export-wrapper">
         <button class="btn btn-sm" id="exportBtn" style="display:none">Export</button>
@@ -267,6 +289,10 @@ export class App {
     const to = call.calledNumber ?? 'Unknown';
     info.innerHTML = `<strong>${callLabel(call)}</strong> &mdash; ${escapeHtml(from)} &rarr; ${escapeHtml(to)} &mdash; ${call.legs.length} leg(s)${call.cid < 0 ? ' · SIP Call-ID only, no Ribbon CID' : ''}`;
 
+    if (call.status === 'partial' && !call.allMessages.some(m => m.method === 'INVITE')) {
+      info.append(' · Partial capture · INVITE not seen');
+    }
+
     // Show export button
     const exportBtn = this.root.querySelector('#exportBtn') as HTMLElement;
     exportBtn.style.display = '';
@@ -315,7 +341,7 @@ export class App {
     }
 
     // Render ladder
-    this.ladder.renderCall(call);
+    this.drawLadder(call);
 
     // Hide detail panel
     this.messageDetail.showEmpty();
@@ -323,7 +349,7 @@ export class App {
 
   private onSelectMessage(msg: SipMessage): void {
     this.state.selectedMessage = msg;
-    this.messageDetail.showMessage(msg);
+    this.messageDetail.showMessage(msg, this.peers.lookup(msg.transport?.remoteAddr));
     this.messageDetail.attachCopyHandler();
     this.ladder.selectMessage(msg.id);
   }
