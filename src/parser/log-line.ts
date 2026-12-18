@@ -1,10 +1,12 @@
 /**
  * Log line tokenizer for Ribbon SBC WebUI diagnostic exports.
  *
- * Handles two distinct formats:
+ * Handles three formats:
  *
  * v11 (SBC SWe 11.x):
  *   [2022-12-05 18:34:37,978] 7900 006a com.sonus.sbc.sip DEBUG (sipSignalingGroupConfig.cpp:1170) - "message"
+ *
+ * v12 (SWe Edge 12.1.0): v11 timestamp with a PID after the component.
  *
  * v13 (SBC SWe 13.x):
  *   [2026-11-17T14:00:24Z,073] 515 000f com.sonus.sbc.sip <PID 4879> INFO (CallSession.cpp:9783) - message
@@ -17,7 +19,7 @@ import type { LogLine, LogVersion } from '../model/types.js';
  * v11 pattern:
  * [timestamp] sequence hex component LEVEL (source:line) - message
  */
-const V11_RE = /^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3})\]\s+(\d+) ([0-9a-f]+) (\S+) (\w+) \(([^)]+)\) - (.*)$/;
+const LOCAL_TIME_RE = /^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3})\]\s+(\d+) ([0-9a-f]+) (\S+)(?: <PID (\d+)>)? (\w+) \(([^)]+)\) - (.*)$/;
 
 /**
  * v13 pattern:
@@ -30,7 +32,7 @@ const V13_WITH_PID_RE = /^\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,\d{3})\]\s+(\d
 const V13_NO_PID_RE = /^\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,\d{3})\]\s+(\d+) ([0-9a-f]+) (\S+) (\w+) \(([^)]+)\) - (.*)$/;
 
 /**
- * Detect whether a line starts with a v11 or v13 timestamp bracket.
+ * Detect whether a line starts with a local or UTC timestamp bracket.
  * Used to identify log line boundaries (vs SIP message content).
  */
 export function isLogLine(line: string): boolean {
@@ -66,7 +68,8 @@ export function parseMsgIdLine(line: string): { msgId: number; size: number; par
  */
 export function detectVersion(line: string): LogVersion | null {
   if (V13_WITH_PID_RE.test(line) || V13_NO_PID_RE.test(line)) return 'v13';
-  if (V11_RE.test(line)) return 'v11';
+  const local = LOCAL_TIME_RE.exec(line);
+  if (local) return local[5] === undefined ? 'v11' : 'v12';
   return null;
 }
 
@@ -116,8 +119,8 @@ export function parseLogLine(line: string, lineNumber: number): LogLine | null {
     };
   }
 
-  // Try v11
-  m = V11_RE.exec(line);
+  // SWe Edge 12.1 combines the local timestamp with a PID.
+  m = LOCAL_TIME_RE.exec(line);
   if (m) {
     const tsRaw = `[${m[1]}]`;
     const ts = parseTimestamp(tsRaw);
@@ -129,10 +132,11 @@ export function parseLogLine(line: string, lineNumber: number): LogLine | null {
       sequence: parseInt(m[2]),
       hexCounter: m[3],
       component: m[4],
-      level: m[5],
-      source: m[6],
-      message: m[7],
-      version: 'v11',
+      pid: m[5] === undefined ? undefined : parseInt(m[5]),
+      level: m[6],
+      source: m[7],
+      message: m[8],
+      version: m[5] === undefined ? 'v11' : 'v12',
     };
   }
 

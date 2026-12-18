@@ -26,6 +26,7 @@ See [SECURITY.md](SECURITY.md) for confidential reporting instructions.
 ## Supported Formats
 
 - Ribbon SBC SWe **11.x** WebUI diagnostic exports
+- Ribbon SBC SWe Edge **12.1.0** WebUI records with local timestamps and PID fields
 - Ribbon SBC SWe **13.x** WebUI diagnostic exports
 
 ## Getting Started
