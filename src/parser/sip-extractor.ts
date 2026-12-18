@@ -34,7 +34,7 @@ import { parseSipMessage, getCallId, getCSeq, getFromTag, getToTag } from './sip
 import type { SipMessage, SmmCopyType, LogLine } from '../model/types.js';
 
 /** SIP request methods we look for at the start of a message */
-const SIP_REQUEST_RE = /^(INVITE|ACK|BYE|CANCEL|OPTIONS|REGISTER|REFER|NOTIFY|SUBSCRIBE|PRACK|UPDATE|INFO|MESSAGE|PUBLISH)\s+sip:/;
+const SIP_REQUEST_RE = /^(INVITE|ACK|BYE|CANCEL|OPTIONS|REGISTER|REFER|NOTIFY|SUBSCRIBE|PRACK|UPDATE|INFO|MESSAGE|PUBLISH)\s+(?:sips?|tel):/i;
 const SIP_RESPONSE_RE = /^SIP\/2\.0\s+\d{3}\s+/;
 
 function isSipMessageStart(line: string): boolean {

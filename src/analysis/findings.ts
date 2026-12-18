@@ -11,11 +11,33 @@ import { findRetransmissions } from './rules/retransmissions.js';
 import { findMediaIssues } from './rules/media.js';
 import { findIdentityIssues } from './rules/identity.js';
 
+import { getCSeq } from '../parser/sip-parser.js';
+
+function findMissingBye(call: Call): Finding[] {
+  const findings: Finding[] = [];
+  for (const leg of call.legs) {
+    const answered = leg.messages.find(m => m.type === 'response' &&
+      m.statusCode === 200 && getCSeq(m.headers)?.method === 'INVITE');
+    if (!answered || leg.messages.some(m => m.method === 'BYE')) continue;
+    const reply = leg.messages.find(m => m.type === 'response' && getCSeq(m.headers)?.method === 'BYE');
+    findings.push({
+      ruleId: 'bye-not-observed', severity: 'info',
+      title: `BYE not captured on ${leg.direction} leg`,
+      description: reply
+        ? 'A reply to BYE was captured, but the request is missing. Check the log filters and capture window.'
+        : 'The call was answered. The capture may end before hangup. Check subsequent logs for the same SIP Call-ID.',
+      evidence: [reply?.id ?? answered.id], confidence: 1,
+    });
+  }
+  return findings;
+}
+
 export type FindingRule = (call: Call) => Finding[];
 
 const rules: FindingRule[] = [
   findErrorResponses,
   findTimeouts,
+  findMissingBye,
   findRetransmissions,
   findMediaIssues,
   findIdentityIssues,

@@ -69,13 +69,15 @@ export function buildLadderEvents(call: Call): LadderEvent[] {
         ? msg.method ?? '?'
         : `${msg.statusCode} ${msg.reasonPhrase ?? ''}`.trim();
 
+      const isByeReply = msg.type === 'response' && msg.headers && getCSeq(msg.headers)?.method === 'BYE';
+
       events.push({
         message: msg,
         leg,
         legIndex,
         fromCol,
         toCol,
-        label,
+        label: isByeReply ? label + ' (BYE)' : label,
         relativeTime: msg.timestamp - call.startTime,
       });
     }
