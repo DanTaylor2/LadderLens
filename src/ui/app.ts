@@ -1,4 +1,5 @@
 import { PeerSettings } from './peers.js';
+import { diagnose } from '../analysis/diagnosis.js';
 import { redactCall } from '../export/redact-call.js';
 /**
  * Top-level app layout and state management.
@@ -301,20 +302,36 @@ export class App {
     const existing = this.root.querySelector('.findings-panel');
     if (existing) existing.remove();
 
-    if (call.findings.length > 0) {
+    const notes = diagnose(call);
+    if (notes.length || call.findings.length) {
       const panel = document.createElement('div');
       panel.className = 'findings-panel';
       const count = call.findings.length;
       const worst = call.findings.reduce((s, f) =>
         severityRank(f.severity) > severityRank(s) ? f.severity : s,
-        call.findings[0].severity
+        call.findings[0]?.severity ?? "info"
       );
+      const health = call.status === 'failed' ? 'Setup failed'
+        : call.status !== 'success' ? 'Incomplete trace'
+        : notes.some(n => n.kind === 'ack' || n.kind === 'incomplete') || worst !== 'info' ? 'Review' : 'Answered';
       panel.innerHTML = `
         <div class="findings-header findings-header-${worst}">
           <span class="findings-toggle">&#9660;</span>
-          <span>${count} finding${count !== 1 ? 's' : ''}</span>
+          <span>${health} · ${notes.length} diagnostic note${notes.length === 1 ? '' : 's'} · ${count} finding${count !== 1 ? 's' : ''}</span>
         </div>
         <div class="findings-list">
+          ${notes.map((note, i) => `
+            <section class="diagnostic">
+              <strong>${escapeHtml(note.title)}</strong>
+              <p>${escapeHtml(note.detail)}</p>
+              <p><b>Next check</b> · ${escapeHtml(note.check)}</p>
+              ${note.evidence.map((msg, j) => `
+                <button class="btn btn-sm" data-note="${i}" data-message="${j}">
+                  Inspect ${escapeHtml(msg.method ?? String(msg.statusCode))} · line ${msg.startLine}
+                </button>
+              `).join('')}
+            </section>
+          `).join('')}
           ${call.findings.map(f => `
             <div class="finding-item finding-${f.severity}">
               <span class="finding-severity">${f.severity}</span>
@@ -326,6 +343,13 @@ export class App {
           `).join('')}
         </div>
       `;
+      panel.querySelectorAll<HTMLButtonElement>('[data-note]').forEach(button => {
+        button.onclick = () => {
+          const message = notes[Number(button.dataset.note)].evidence[Number(button.dataset.message)];
+          this.onSelectMessage(message);
+          this.root.querySelector('.arrow-row.selected')?.scrollIntoView({ block: 'nearest' });
+        };
+      });
       // Toggle collapse
       const header = panel.querySelector('.findings-header') as HTMLElement;
       const list = panel.querySelector('.findings-list') as HTMLElement;

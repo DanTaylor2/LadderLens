@@ -21,8 +21,8 @@ export function findErrorResponses(call: Call): Finding[] {
     if (code >= 600) severity = 'critical';
 
     // Add contextual description
-    let description = `${code} ${phrase} received on ${legLabel}.`;
-    if (code === 404) description += ' The called number was not found at the destination.';
+    let description = `${code} ${phrase} observed on ${legLabel}.`;
+    if (code === 404) description += ' Check the destination number and route.';
     else if (code === 403) description += ' The call was forbidden — check authentication/authorization.';
     else if (code === 408) description += ' Request timed out waiting for a response.';
     else if (code === 480) description += ' The called party is temporarily unavailable.';

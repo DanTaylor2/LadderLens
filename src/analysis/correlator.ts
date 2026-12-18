@@ -1,3 +1,4 @@
+import { setupAttempts, setupResult } from './setup.js';
 /**
  * Call correlator — groups parsed SIP messages into calls by CID.
  *
@@ -205,27 +206,17 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
     }
   }
 
-  // Determine call status
-  const allWire = messages.filter(m => m.smmType === 'wire');
-  const finalResponses = allWire.filter(m =>
-    m.type === 'response' && m.statusCode !== undefined && m.statusCode >= 200 &&
-    getCSeq(m.headers)?.method === (isOptions ? 'OPTIONS' : 'INVITE')
-  );
-  const successResponse = finalResponses.find(m => m.statusCode! >= 200 && m.statusCode! < 300);
-  const errorResponse = finalResponses.find(m => m.statusCode! >= 400);
-
-  let status: Call['status'] = 'in-progress';
-  let finalResponseCode: number | undefined;
-
-  if (successResponse) {
-    status = 'success';
-    finalResponseCode = successResponse.statusCode;
-  } else if (errorResponse) {
-    status = 'failed';
-    finalResponseCode = errorResponse.statusCode;
-  } else if (allWire.some(m => m.type === 'response' && m.statusCode !== undefined && m.statusCode < 200)) {
-    status = 'partial';
-  }
+  // A 200 for CANCEL, OPTIONS or BYE does not establish the call.
+  const attempts = setupAttempts(legs);
+  const responses = attempts.length ? attempts.flatMap(a => a.responses) :
+    messages.filter(m => m.smmType === 'wire' && m.type === 'response' &&
+      getCSeq(m.headers)?.method === (isOptions ? 'OPTIONS' : 'INVITE'));
+  const final = attempts.length ? setupResult(attempts) :
+    responses.find(m => (m.statusCode ?? 0) >= 200);
+  const finalResponseCode = final?.statusCode;
+  let status: Call['status'] = finalResponseCode !== undefined
+    ? (finalResponseCode < 300 ? 'success' : 'failed')
+    : responses.length ? 'partial' : 'in-progress';
 
   if (!firstInvite && candidates.length) status = 'partial';
 

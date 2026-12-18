@@ -1136,3 +1136,20 @@ input::selection {
   .peer-row { grid-template-columns: 1fr; }
   .app-subtitle { display: none; }
 }
+.findings-list {
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
+.diagnostic {
+  border-left: 3px solid var(--accent);
+  background: var(--bg-elevated);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic b { color: var(--accent-hover); }
+.diagnostic button { margin: 6px 4px 0 0; }

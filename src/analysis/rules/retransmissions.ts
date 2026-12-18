@@ -43,25 +43,6 @@ export function findRetransmissions(call: Call): Finding[] {
         confidence: 0.9,
       });
     }
-
-    // Check for missing ACK after non-2xx response
-    const finalResponses = leg.messages.filter(m =>
-      m.type === 'response' && m.statusCode !== undefined && m.statusCode >= 300
-    );
-    for (const resp of finalResponses) {
-      const acks = leg.messages.filter(m => m.method === 'ACK');
-      if (acks.length === 0 && resp.statusCode !== undefined && resp.statusCode < 400) {
-        // Missing ACK for 3xx is unusual
-        findings.push({
-          ruleId: 'missing-ack',
-          severity: 'info',
-          title: `No ACK after ${resp.statusCode} on ${leg.direction} leg`,
-          description: `No ACK was observed after ${resp.statusCode} ${resp.reasonPhrase ?? ''} response. The ACK may not have been captured in the log.`,
-          evidence: [resp.id],
-          confidence: 0.5,
-        });
-      }
-    }
   }
 
   return findings;

@@ -24,7 +24,7 @@ LadderLens keeps these mappings in browser local storage on the current origin. 
 
 - **Interactive call ladders** — SVG call flow diagrams with color-coded arrows (green for 2xx, yellow for 1xx, red for 4xx/5xx/6xx). Click any message to inspect headers, SDP, and raw log lines.
 - **Automatic leg correlation** — Correlates ingress (InviteServer) and egress (InviteClient) legs by CID across signaling groups.
-- **Automated troubleshooting** — Flags error responses, timeouts, retransmissions, codec mismatches, and number rewrites with contextual explanations.
+- **Automated troubleshooting** — Flags error responses, timeouts, retransmissions, codec mismatches, and number rewrites with contextual explanations. Select a call for suggested checks and use **Inspect** to open the supporting SIP messages. Diagnostics match INVITE responses and ACKs by dialog and sequence, flag provisional SDP and compare dialled numbers across legs. A missing message may reflect a partial trace. The indicated peer is a starting point for investigation, and signalling alone cannot confirm audio quality.
 - **SMM diff view** — Compare Before-SMM and After-SMM versions of SIP messages to see exactly what the SBC's manipulation rules changed.
 - **Export** — Download call ladders as SVG, PNG, standalone HTML reports, JSON data, or Markdown summaries. Built-in redaction strips sensitive fields before sharing.
 - **Streaming parser** — Handles files up to 200MB via Web Worker with progress reporting. UI stays responsive during import.

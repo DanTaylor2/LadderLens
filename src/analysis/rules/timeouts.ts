@@ -6,34 +6,16 @@
  */
 
 import type { Call, Finding } from '../../model/types.js';
-import { getCSeq } from '../../parser/sip-parser.js';
+import { setupAttempts } from '../setup.js';
 
 const LONG_PROVISIONAL_GAP_MS = 30_000; // 30 seconds
 
 export function findTimeouts(call: Call): Finding[] {
   const findings: Finding[] = [];
 
-  for (const leg of call.legs) {
-    // Only consider initial INVITE requests (CSeq 1), not re-INVITEs
-    const initialInvite = leg.messages.find(m => {
-      if (m.method !== 'INVITE' || m.type !== 'request') return false;
-      const cseq = getCSeq(m.headers);
-      return !cseq || cseq.seq === 1;
-    });
-
-    // Final responses to INVITE only (not BYE, ACK, etc.)
-    const inviteFinalResponses = leg.messages.filter(m => {
-      if (m.type !== 'response' || m.statusCode === undefined || m.statusCode < 200) return false;
-      const cseq = getCSeq(m.headers);
-      return cseq && cseq.method === 'INVITE';
-    });
-
-    if (initialInvite && inviteFinalResponses.length === 0) {
-      // Check if there are any provisional responses
-      const provisionals = leg.messages.filter(m =>
-        m.type === 'response' && m.statusCode !== undefined && m.statusCode < 200
-      );
-
+  for (const { leg, invite: initialInvite, responses, final } of setupAttempts(call.legs)) {
+    const provisionals = responses.filter(m => (m.statusCode ?? 0) < 200);
+    if (!final) {
       findings.push({
         ruleId: 'no-final-response',
         severity: 'error',
@@ -45,13 +27,9 @@ export function findTimeouts(call: Call): Finding[] {
     }
 
     // Check for long INVITE-to-final-response gaps (call setup time)
-    if (initialInvite && inviteFinalResponses.length > 0) {
-      const provisionals = leg.messages.filter(m =>
-        m.type === 'response' && m.statusCode !== undefined && m.statusCode < 200
-      );
-
+    if (final) {
       if (provisionals.length > 0) {
-        const firstFinal = inviteFinalResponses[0];
+        const firstFinal = final;
         const gap = firstFinal.timestamp - initialInvite.timestamp;
 
         if (gap > LONG_PROVISIONAL_GAP_MS) {
