@@ -14,6 +14,12 @@ Treat source logs and downloaded reports as sensitive. Redaction removes raw hea
 
 See [SECURITY.md](SECURITY.md) for confidential reporting instructions.
 
+## Local SIP peer names
+
+Open **SIP peers** before or after loading a log. Enter a label and one or more comma-separated IPv4 or IPv6 addresses. Select **Save locally** to update the ladder and the inspector. Matching uses exact remote transport addresses. Missing addresses cannot be matched. Remove all rows and save to clear the settings.
+
+LadderLens keeps these mappings in browser local storage on the current origin. They survive refreshes in a normal browser profile. Other pages on the same origin can access this storage. Use a dedicated origin if you need isolation. LadderLens does not send mappings to a server, write them to log files or include custom labels in exported reports. Private exports can still include original IP addresses and SIP data.
+
 ## Features
 
 - **Interactive call ladders** — SVG call flow diagrams with color-coded arrows (green for 2xx, yellow for 1xx, red for 4xx/5xx/6xx). Click any message to inspect headers, SDP, and raw log lines.

@@ -160,6 +160,18 @@ export class SipExtractor {
       // Check for session context
       const sessCtx = extractSessionContext(logLine.message);
       if (sessCtx) {
+        // The server session can be created just after the inbound INVITE.
+        // Only backfill an adjacent, unassigned initial INVITE.
+        const previous = this.messages.at(-1);
+        if (sessCtx.sessionType === 'InviteServer' && sessCtx.cid &&
+            /Handling initial invite/i.test(logLine.message) &&
+            previous && !previous.cid && !previous.gcid &&
+            previous.endLine === lineNumber - 1 && previous.direction === 'received' &&
+            previous.raw.startsWith('INVITE ') &&
+            logLine.timestamp >= previous.timestamp && logLine.timestamp - previous.timestamp < 1000) {
+          previous.sessionContext = sessCtx;
+          previous.cid = sessCtx.cid;
+        }
         s.lastSessionContext = sessCtx;
         if (sessCtx.cid !== undefined) {
           s.lastCid = sessCtx.cid;
@@ -408,6 +420,17 @@ export class SipExtractor {
         } : undefined,
       };
 
+      // Keep the wire copy of a modified INVITE on the same leg.
+      const wire = result.at(-1);
+      if (wire && !wire.cid && msg.cid && callId && cseq &&
+          msg.smmType === 'smm-modified' && msg.method === 'INVITE' &&
+          wire.smmType === 'wire' && wire.method === 'INVITE' &&
+          wire.direction === msg.direction && getCallId(wire.headers) === callId &&
+          getCSeq(wire.headers)?.seq === cseq.seq) {
+        wire.cid = msg.cid;
+        wire.sessionType = msg.sessionType;
+        wire.signalingGroup = msg.signalingGroup;
+      }
       result.push(msg);
     }
 

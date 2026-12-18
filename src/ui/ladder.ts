@@ -77,28 +77,6 @@ export class Ladder {
     // Build SVG string for performance
     let svg = `<svg class="ladder-svg" width="${svgWidth}" height="${svgHeight}" xmlns="${ns}">`;
 
-    // Defs — arrowheads
-    svg += `<defs>
-      <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="currentColor"/>
-      </marker>
-      <marker id="arrowhead-green" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="var(--success)"/>
-      </marker>
-      <marker id="arrowhead-yellow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="var(--warning)"/>
-      </marker>
-      <marker id="arrowhead-red" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="var(--error)"/>
-      </marker>
-      <marker id="arrowhead-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="var(--accent)"/>
-      </marker>
-      <marker id="arrowhead-purple" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-        <polygon points="0 0, 8 3, 0 6" fill="var(--purple)"/>
-      </marker>
-    </defs>`;
-
     // Participant headers
     for (let i = 0; i < participants.length; i++) {
       const x = LEFT_MARGIN + i * COL_WIDTH + COL_WIDTH / 2;
@@ -125,25 +103,12 @@ export class Ladder {
       const x2 = LEFT_MARGIN + ev.toCol * COL_WIDTH + COL_WIDTH / 2;
       const isSelected = ev.message.id === this.selectedMessageId;
 
-      // Arrow class and marker based on message type
-      let arrowClass = 'arrow-line arrow-line-request';
-      let markerId = 'arrowhead-blue';
-      if (ev.message.type === 'response' && ev.message.statusCode) {
-        const code = ev.message.statusCode;
-        if (code < 200) {
-          arrowClass = 'arrow-line arrow-line-1xx';
-          markerId = 'arrowhead-yellow';
-        } else if (code < 300) {
-          arrowClass = 'arrow-line arrow-line-2xx';
-          markerId = 'arrowhead-green';
-        } else if (code < 400) {
-          arrowClass = 'arrow-line arrow-line-3xx';
-          markerId = 'arrowhead-purple';
-        } else {
-          arrowClass = 'arrow-line arrow-line-4xx';
-          markerId = 'arrowhead-red';
-        }
-      }
+      const code = ev.message.type === 'response' ? ev.message.statusCode : undefined;
+      const [kind, color] = !code ? ['request', '#4f8ff7']
+        : code < 200 ? ['1xx', '#f5a623']
+        : code < 300 ? ['2xx', '#34c759']
+        : code < 400 ? ['3xx', '#a78bfa']
+        : ['4xx', '#ff4757'];
 
       // Row group
       svg += `<g class="arrow-row${isSelected ? ' selected' : ''}" data-msg-id="${ev.message.id}" data-row="${row}">`;
@@ -154,8 +119,11 @@ export class Ladder {
       // Relative time label (left side)
       svg += `<text x="${LEFT_MARGIN - 8}" y="${y + 4}" text-anchor="end" class="arrow-time">${formatRelativeTime(ev.relativeTime)}</text>`;
 
-      // Arrow line
-      svg += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" class="${arrowClass}" style="marker-end: url(#${markerId})"/>`;
+      // Explicit triangles survive standalone SVG/PNG rendering without
+      // marker references or CSS variables from the application document.
+      const base = x2 - Math.sign(x2 - x1) * 10;
+      svg += `<line x1="${x1}" y1="${y}" x2="${base}" y2="${y}" stroke="${color}" stroke-width="1.5" class="arrow-line arrow-line-${kind}"/>`;
+      svg += `<polygon points="${base},${y - 4} ${x2},${y} ${base},${y + 4}" fill="${color}"/>`;
 
       // Label (above arrow, centered)
       const labelX = (x1 + x2) / 2;
@@ -197,7 +165,7 @@ export class Ladder {
     // Clone and inline styles for standalone export
     const clone = svg.cloneNode(true) as SVGSVGElement;
     // Add inline style definitions from CSS custom properties
-    const style = document.createElement('style');
+    const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
     style.textContent = `
       .participant-label { font: 600 12px -apple-system, sans-serif; fill: #e0e2e8; }
       .participant-addr { font: 10px -apple-system, sans-serif; fill: #5c5f6a; }
