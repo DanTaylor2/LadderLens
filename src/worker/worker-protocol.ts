@@ -11,6 +11,7 @@ export type WorkerRequest =
 
 /** Messages sent FROM the worker */
 export type WorkerResponse =
+  | { type: 'stage'; label: string }
   | { type: 'progress'; bytesProcessed: number; totalBytes: number; linesProcessed: number }
   | { type: 'complete'; result: ParseResult }
   | { type: 'error'; message: string }

@@ -19,6 +19,7 @@ export class FileDrop {
   private onComplete: (result: ParseResult) => void;
   private onError: (message: string) => void;
   private timeout?: number;
+  private startupTimeout?: number;
   private worker: Worker | null = null;
   private dropZone!: HTMLElement;
   private progressBar!: HTMLElement;
@@ -53,11 +54,11 @@ export class FileDrop {
           <div class="progress-fill" id="progressFill"></div>
         </div>
         <div class="progress-info">
-          <span id="progressText">Parsing...</span>
+          <span id="progressText" role="status">Parsing...</span>
           <button class="cancel-btn" id="cancelBtn">Cancel</button>
         </div>
       </div>
-      <div class="file-status" id="statusText"></div>
+      <div class="file-status" id="statusText" role="alert"></div>
     `;
 
     this.dropZone = this.container.querySelector('#dropZone')!;
@@ -110,26 +111,44 @@ export class FileDrop {
     const progressArea = this.container.querySelector('#progressArea') as HTMLElement;
     progressArea.style.display = 'block';
     this.progressFill.style.width = '0%';
-    this.progressText.textContent = `Parsing ${file.name}...`;
+    this.progressText.textContent = 'Starting local parser…';
+    try {
+      this.launch(file);
+    } catch {
+      this.fail('Could not start the local parser. Reload the page and try a local copy of the file.');
+    }
+  }
 
-    // Create worker
-    this.worker = new Worker(
+  private fail(message: string): void {
+    this.cleanup();
+    this.showError(message);
+    this.onError(message);
+  }
+
+  private launch(file: File): void {
+    const worker = new Worker(
       new URL('../worker/parse-worker.ts', import.meta.url),
       { type: 'module' }
     );
+    this.worker = worker;
+    this.startupTimeout = window.setTimeout(() => {
+      this.fail('The parser did not start. Reload the page and check whether the browser blocks workers.');
+    }, 20_000);
 
     // A worker busy with synchronous parsing cannot service a cancel message.
     this.timeout = window.setTimeout(() => {
-      this.cleanup();
-      const message = 'Parsing exceeded two minutes. Import a smaller time range.';
-      this.showError(message);
-      this.onError(message);
+      this.fail('Import timed out during ' + this.progressText.textContent + '. Try a smaller time range.');
     }, 120_000);
 
-    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      if (this.worker !== worker) return;
+      window.clearTimeout(this.startupTimeout);
       const msg = event.data;
 
       switch (msg.type) {
+        case 'stage':
+          this.progressText.textContent = msg.label + '…';
+          break;
         case 'progress': {
           const pct = (msg.bytesProcessed / msg.totalBytes * 100).toFixed(1);
           this.progressFill.style.width = `${pct}%`;
@@ -144,9 +163,7 @@ export class FileDrop {
           this.onComplete(msg.result);
           break;
         case 'error':
-          this.cleanup();
-          this.showError(msg.message);
-          this.onError(msg.message);
+          this.fail(msg.message);
           break;
         case 'cancelled':
           this.cleanup();
@@ -155,17 +172,19 @@ export class FileDrop {
       }
     };
 
-    this.worker.onerror = (err) => {
-      this.cleanup();
-      this.showError(err.message || 'Worker error');
-      this.onError(err.message || 'Worker error');
+    worker.onerror = (err) => {
+      if (this.worker === worker) this.fail(err.message || 'Parser unavailable. Reload the page and retry.');
+    };
+    worker.onmessageerror = () => {
+      if (this.worker === worker) this.fail('Could not load the parser results. Try a smaller time range.');
     };
 
     const msg: WorkerRequest = { type: 'parse', file };
-    this.worker.postMessage(msg);
+    worker.postMessage(msg);
   }
 
   private cleanup(): void {
+    window.clearTimeout(this.startupTimeout);
     window.clearTimeout(this.timeout);
     this.timeout = undefined;
     if (this.worker) {
