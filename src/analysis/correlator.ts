@@ -48,6 +48,18 @@ export function correlateMessages(messages: SipMessage[]): CorrelationResult {
     }
   }
 
+  // Some exports have SIP headers but no Ribbon session metadata. Only
+  // consider call signalling, never merge peers by phone number or time.
+  const fallback = new Map<string, SipMessage[]>();
+  const callMethods = new Set(['INVITE', 'ACK', 'CANCEL', 'BYE', 'PRACK', 'UPDATE']);
+  const activeIds = new Set<string>();
+  for (const msg of messages) {
+    if (msg.cid) continue;
+    const id = getCallId(msg.headers);
+    const method = msg.method ?? getCSeq(msg.headers)?.method;
+    if (id && method && callMethods.has(method)) activeIds.add(id);
+  }
+
   // Phase 3: Group messages by CID
   for (const msg of messages) {
     if (msg.cid !== undefined && msg.cid !== 0) {
@@ -58,7 +70,14 @@ export function correlateMessages(messages: SipMessage[]): CorrelationResult {
       }
       group.push(msg);
     } else {
-      unmatchedMessages.push(msg);
+      const id = getCallId(msg.headers);
+      if (id && activeIds.has(id)) {
+        let group = fallback.get(id);
+        if (!group) fallback.set(id, group = []);
+        group.push(msg);
+      } else {
+        unmatchedMessages.push(msg);
+      }
     }
   }
 
@@ -141,6 +160,13 @@ export function correlateMessages(messages: SipMessage[]): CorrelationResult {
     calls.push(call);
   }
 
+  // Ribbon IDs are unsigned. Negative keys are internal selection handles
+  // only and must never be written back to the original SIP messages.
+  let key = -1;
+  for (const group of fallback.values()) {
+    calls.push(buildCall(key--, group, warnings));
+  }
+
   // Sort calls by start time
   calls.sort((a, b) => a.startTime - b.startTime);
 
@@ -156,16 +182,19 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
   const egressMsgs: SipMessage[] = [];
   const otherMsgs: SipMessage[] = [];
 
-  for (const msg of messages) {
-    if (msg.sessionType === 'InviteServer') {
-      ingressMsgs.push(msg);
-    } else if (msg.sessionType === 'InviteClient') {
-      egressMsgs.push(msg);
-    } else if (msg.sessionType === 'OptionsClient' || msg.sessionType === 'OptionsServerSession') {
-      otherMsgs.push(msg);
-    } else {
-      // Try to infer from context — messages right before/after session context
-      otherMsgs.push(msg);
+  if (cid < 0) {
+    // A Call-ID identifies one side of the SBC. Keep messages that lack
+    // session context together with the INVITE, including its responses.
+    const invite = messages.find(m => m.method === 'INVITE');
+    const outgoing = invite?.sessionType === 'InviteClient' ||
+      (invite?.sessionType !== 'InviteServer' && invite?.direction === 'sent');
+    const leg = outgoing ? egressMsgs : ingressMsgs;
+    for (const message of messages) leg.push(message);
+  } else {
+    for (const msg of messages) {
+      if (msg.sessionType === 'InviteServer') ingressMsgs.push(msg);
+      else if (msg.sessionType === 'InviteClient') egressMsgs.push(msg);
+      else otherMsgs.push(msg);
     }
   }
 
@@ -206,7 +235,8 @@ function buildCall(cid: number, messages: SipMessage[], warnings: string[]): Cal
   // Determine call status
   const allWire = messages.filter(m => m.smmType === 'wire');
   const finalResponses = allWire.filter(m =>
-    m.type === 'response' && m.statusCode !== undefined && m.statusCode >= 200
+    m.type === 'response' && m.statusCode !== undefined && m.statusCode >= 200 &&
+    (cid >= 0 || getCSeq(m.headers)?.method === 'INVITE')
   );
   const successResponse = finalResponses.find(m => m.statusCode! >= 200 && m.statusCode! < 300);
   const errorResponse = finalResponses.find(m => m.statusCode! >= 400);

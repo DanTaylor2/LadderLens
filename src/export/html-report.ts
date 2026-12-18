@@ -3,6 +3,7 @@
  * call metadata, findings, and message details.
  */
 
+import { callLabel } from '../analysis/call.js';
 import type { Call } from '../model/types.js';
 import { buildMarkdown } from './markdown.js';
 import { formatTime, formatRelativeTime } from '../parser/timestamp.js';
@@ -39,7 +40,7 @@ function buildHtmlReport(call: Call, svgSource: string): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
-<title>Call Report — CID:${call.cid}</title>
+<title>Call Report — ${callLabel(call)}</title>
 <style>
   body { background:#0f1117; color:#e0e2e8; font-family:-apple-system,sans-serif; margin:0; padding:24px; font-size:13px; line-height:1.6; }
   h1 { font-size:18px; margin-bottom:8px; }
@@ -55,7 +56,7 @@ function buildHtmlReport(call: Call, svgSource: string): string {
 </style>
 </head>
 <body>
-<h1>Call Report — CID:${call.cid}</h1>
+<h1>Call Report — ${callLabel(call)}</h1>
 <h2>Summary</h2>
 <table>
   <tr><th>Calling</th><td>${esc(from)}</td></tr>
