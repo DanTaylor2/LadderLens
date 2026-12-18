@@ -5,7 +5,7 @@
  * the entire file into memory at once.
  */
 
-import { SipExtractor } from '../parser/sip-extractor.js';
+import { SipExtractor, checkLineLength } from '../parser/sip-extractor.js';
 import { parseLogLine, detectVersion, isLogLine } from '../parser/log-line.js';
 import { correlateMessages } from '../analysis/correlator.js';
 import type { WorkerRequest, WorkerResponse } from './worker-protocol.js';
@@ -69,6 +69,7 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
       const text = partialLine + value;
       const lines = text.split('\n');
       partialLine = lines.pop() ?? '';
+      checkLineLength(partialLine.length);
 
       for (const line of lines) {
         lineNumber++;
@@ -108,6 +109,13 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
     // Build SIP messages and correlate into calls
     const sipMessages = extractor.buildSipMessages();
     const { calls, unmatchedMessages, warnings } = correlateMessages(sipMessages);
+
+    for (const call of calls) {
+      const rows = call.legs.reduce((count, leg) => count + leg.messages.length, 0);
+      if (rows > 2000) {
+        throw new Error('A call exceeds 2000 diagram rows. Import a smaller time range.');
+      }
+    }
 
     const parseDurationMs = performance.now() - startTime;
 

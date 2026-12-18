@@ -14,7 +14,9 @@ export async function exportPng(svgSource: string, filename: string): Promise<vo
 
     img.onload = () => {
       const canvas = document.createElement('canvas');
-      const scale = 2; // Retina
+      // Bound canvas dimensions and RGBA allocation for long diagrams.
+      const scale = Math.min(2, 16384 / Math.max(img.width, img.height),
+        Math.sqrt(16000000 / (img.width * img.height)));
       canvas.width = img.width * scale;
       canvas.height = img.height * scale;
       const ctx = canvas.getContext('2d')!;

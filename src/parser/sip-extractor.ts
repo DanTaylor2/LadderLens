@@ -88,7 +88,12 @@ interface ExtractorState {
   currentMsgId: number | undefined;
 }
 
+export function checkLineLength(length: number): void {
+  if (length > 256 * 1024) throw new Error('Log line exceeds 262144 characters.');
+}
+
 export class SipExtractor {
+  private messageLength = 0;
   private state: ExtractorState;
   private assembler = new MultipartAssembler();
   private messages: ExtractedSipMessage[] = [];
@@ -123,6 +128,7 @@ export class SipExtractor {
    * Call this for each line in order.
    */
   processLine(line: string, lineNumber: number): void {
+    checkLineLength(line.length);
     const s = this.state;
 
     // Check if this is a structured log line
@@ -241,6 +247,7 @@ export class SipExtractor {
     if (!s.inSipMessage && isSipMessageStart(line)) {
       s.inSipMessage = true;
       s.sipStartLine = lineNumber;
+      this.messageLength = line.length;
       s.sipLines = [line];
 
       // Determine SMM type for non-MSGID messages (v11 or inline)
@@ -258,6 +265,10 @@ export class SipExtractor {
 
     // If we're inside a SIP message, accumulate the line
     if (s.inSipMessage) {
+      this.messageLength += line.length + 1;
+      if (this.messageLength > 1024 * 1024 || s.sipLines.length >= 8192) {
+        throw new Error('SIP message exceeds 1048576 characters or 8192 lines.');
+      }
       s.sipLines.push(line);
       return;
     }
@@ -276,6 +287,9 @@ export class SipExtractor {
       return;
     }
 
+    if (this.messages.length >= 50000) {
+      throw new Error('More than 50000 SIP messages. Import a smaller time range.');
+    }
     const raw = s.sipLines.join('\n');
     s.inSipMessage = false;
     s.sipLines = [];

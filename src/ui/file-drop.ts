@@ -18,6 +18,7 @@ export class FileDrop {
   private container: HTMLElement;
   private onComplete: (result: ParseResult) => void;
   private onError: (message: string) => void;
+  private timeout?: number;
   private worker: Worker | null = null;
   private dropZone!: HTMLElement;
   private progressBar!: HTMLElement;
@@ -96,13 +97,14 @@ export class FileDrop {
     // Cancel
     this.cancelBtn.addEventListener('click', () => {
       if (this.worker) {
-        const msg: WorkerRequest = { type: 'cancel' };
-        this.worker.postMessage(msg);
+        this.cleanup();
+        this.reset();
       }
     });
   }
 
   private startParse(file: File): void {
+    this.cleanup();
     this.statusText.textContent = '';
     this.dropZone.style.display = 'none';
     const progressArea = this.container.querySelector('#progressArea') as HTMLElement;
@@ -115,6 +117,14 @@ export class FileDrop {
       new URL('../worker/parse-worker.ts', import.meta.url),
       { type: 'module' }
     );
+
+    // A worker busy with synchronous parsing cannot service a cancel message.
+    this.timeout = window.setTimeout(() => {
+      this.cleanup();
+      const message = 'Parsing exceeded two minutes. Import a smaller time range.';
+      this.showError(message);
+      this.onError(message);
+    }, 120_000);
 
     this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
@@ -156,6 +166,8 @@ export class FileDrop {
   }
 
   private cleanup(): void {
+    window.clearTimeout(this.timeout);
+    this.timeout = undefined;
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
