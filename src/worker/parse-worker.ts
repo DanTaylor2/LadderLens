@@ -1,18 +1,18 @@
 /**
  * Web Worker that parses Ribbon SBC log files off the main thread.
  *
- * Uses streaming (Blob.stream() + TextDecoderStream) to avoid loading
+ * Uses bounded slices and a streaming UTF-8 decoder to avoid loading
  * the entire file into memory at once.
  */
 
 import { SipExtractor, checkLineLength } from '../parser/sip-extractor.js';
-import { parseLogLine, detectVersion, isLogLine } from '../parser/log-line.js';
+import { detectVersion, isLogLine } from '../parser/log-line.js';
 import { correlateMessages } from '../analysis/correlator.js';
 import type { WorkerRequest, WorkerResponse } from './worker-protocol.js';
 import type { LogVersion, ParseResult } from '../model/types.js';
 
 const DEFAULT_MAX_SIZE_MB = 200;
-const PROGRESS_INTERVAL_BYTES = 500_000; // Report progress every ~500KB
+const CHUNK_SIZE = 512 * 1024;
 
 let cancelled = false;
 
@@ -48,22 +48,20 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
     let detectedVersion: LogVersion | null = null;
     let lineNumber = 0;
     let bytesProcessed = 0;
-    let lastProgressBytes = 0;
     let partialLine = '';
 
-    const stream = file.stream();
-    const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-
-    while (true) {
+    post({ type: 'stage', label: 'Reading log' });
+    const decoder = new TextDecoder();
+    while (bytesProcessed < file.size) {
       if (cancelled) {
         post({ type: 'cancelled' });
         return;
       }
 
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      bytesProcessed += new Blob([value]).size;
+      const chunk = await file.slice(bytesProcessed, bytesProcessed + CHUNK_SIZE).arrayBuffer();
+      if (!chunk.byteLength) throw new Error('Unable to read the file. Try a local copy.');
+      bytesProcessed += chunk.byteLength;
+      const value = decoder.decode(chunk, { stream: bytesProcessed < file.size });
 
       // Split into lines, handling partial lines across chunks
       const text = partialLine + value;
@@ -81,16 +79,7 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
         }
       }
 
-      // Report progress periodically
-      if (bytesProcessed - lastProgressBytes > PROGRESS_INTERVAL_BYTES) {
-        lastProgressBytes = bytesProcessed;
-        post({
-          type: 'progress',
-          bytesProcessed,
-          totalBytes: file.size,
-          linesProcessed: lineNumber,
-        });
-      }
+      post({ type: 'progress', bytesProcessed, totalBytes: file.size, linesProcessed: lineNumber });
     }
 
     // Process any remaining partial line
@@ -107,7 +96,9 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
     }
 
     // Build SIP messages and correlate into calls
+    post({ type: 'stage', label: 'Parsing SIP messages' });
     const sipMessages = extractor.buildSipMessages();
+    post({ type: 'stage', label: 'Grouping messages into calls' });
     const { calls, unmatchedMessages, warnings } = correlateMessages(sipMessages);
 
     for (const call of calls) {
@@ -129,6 +120,7 @@ async function parseFile(file: File, maxSizeMb: number): Promise<void> {
       parseDurationMs,
     };
 
+    post({ type: 'stage', label: 'Loading call results' });
     post({ type: 'complete', result });
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
