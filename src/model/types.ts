@@ -1,5 +1,5 @@
 /** Log format version detected from the file */
-export type LogVersion = 'v11' | 'v13';
+export type LogVersion = 'v11' | 'v12' | 'v13';
 
 /** Parsed log line from either format */
 export interface LogLine {
@@ -15,7 +15,7 @@ export interface LogLine {
   hexCounter: string;
   /** Component path e.g. com.sonus.sbc.sip */
   component: string;
-  /** PID (v13 only) */
+  /** PID (v12 and some v13 records) */
   pid?: number;
   /** Log level: DEBUG, INFO, WARN, ERROR */
   level: string;

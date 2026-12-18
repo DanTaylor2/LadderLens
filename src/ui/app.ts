@@ -108,7 +108,7 @@ export class App {
 
           <div class="landing-compat">
             <p class="compat-title">Supported Formats</p>
-            <p class="compat-text">Ribbon SBC SWe 11.x and 13.x WebUI diagnostic exports. Handles files up to 200MB with streaming parsing.</p>
+            <p class="compat-text">Ribbon SBC SWe 11.x, 12.1.0 and 13.x WebUI diagnostic exports. Handles files up to 200MB with streaming parsing.</p>
           </div>
 
           <div class="landing-footer">

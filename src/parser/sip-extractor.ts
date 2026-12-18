@@ -94,6 +94,8 @@ export function checkLineLength(length: number): void {
 
 export class SipExtractor {
   private messageLength = 0;
+  private localPidFormat = false;
+  private continuation = false;
   private state: ExtractorState;
   private assembler = new MultipartAssembler();
   private messages: ExtractedSipMessage[] = [];
@@ -131,6 +133,16 @@ export class SipExtractor {
     checkLineLength(line.length);
     const s = this.state;
 
+    // SWe Edge 12.1 may insert a bare record prefix mid-header. Only
+    // remove the prefix inside the same timestamped message.
+    if (s.inSipMessage && this.localPidFormat && line.startsWith(s.currentTimestampRaw)
+        && /^\[[^\]]+\]\s+\d+\s+[\da-f]+\s*$/i.test(line)) {
+      this.continuation = true;
+      return;
+    }
+    const resume = this.continuation;
+    this.continuation = false;
+
     // Check if this is a structured log line
     if (isLogLine(line)) {
       // If we were accumulating a SIP message, flush it
@@ -141,6 +153,7 @@ export class SipExtractor {
       const logLine = parseLogLine(line, lineNumber);
       if (!logLine) return;
 
+      this.localPidFormat = logLine.version === 'v12';
       s.currentTimestamp = logLine.timestamp;
       s.currentTimestampRaw = logLine.timestampRaw;
 
@@ -269,7 +282,12 @@ export class SipExtractor {
       if (this.messageLength > 1024 * 1024 || s.sipLines.length >= 8192) {
         throw new Error('SIP message exceeds 1048576 characters or 8192 lines.');
       }
-      s.sipLines.push(line);
+      if (resume && line && !/^[\w-]+\s*:/.test(line) && !/^\s/.test(line)
+          && !s.sipLines.includes('')) {
+        s.sipLines[s.sipLines.length - 1] += line;
+      } else {
+        s.sipLines.push(line);
+      }
       return;
     }
 
